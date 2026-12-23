@@ -1,10 +1,23 @@
+// Debug output of the generated input data and the resulting subgrids.
+#pragma once
+
+#include <complex>
+#include <iostream>
+
 #include "init.h"
 
 
-void printUVW(
-    const std::vector<float>& u,
-    const std::vector<float>& v,
-    const std::vector<float>& w)
+// Print the four polarizations of a visibility or a-term, one per line.
+inline void print_polarizations(const Polarizations &values)
+{
+    std::cout << "- XX: " << values[0] << std::endl;
+    std::cout << "- XY: " << values[1] << std::endl;
+    std::cout << "- YX: " << values[2] << std::endl;
+    std::cout << "- YY: " << values[3] << std::endl;
+    std::cout << std::endl;
+}
+
+inline void print_uvw(const float *u, const float *v, const float *w)
 {
     std::cout << ">>> Printing all UVW coordinates." << std::endl;
     for (unsigned i = 0; i < NR_BASELINES; i++) {
@@ -21,8 +34,7 @@ void printUVW(
     std::cout << std::endl;
 }
 
-void printFrequencies(
-    const std::array<double, NR_CHANNELS> frequencies)
+inline void print_frequencies(const double *frequencies)
 {
     std::cout << ">>> Printing all Frequencies." << std::endl;
     for (unsigned i = 0; i < NR_CHANNELS; i++) {
@@ -33,8 +45,7 @@ void printFrequencies(
     std::cout << std::endl;
 }
 
-void printWavenumbers(
-    const std::array<float, NR_CHANNELS> wavenumbers)
+inline void print_wavenumbers(const float *wavenumbers)
 {
     std::cout << ">>> Printing all Wavenumbers." << std::endl;
     for (unsigned i = 0; i < NR_CHANNELS; i++) {
@@ -45,22 +56,14 @@ void printWavenumbers(
     std::cout << std::endl;
 }
 
-void printVisibilities(
-    const std::vector<std::array<std::complex<float>, 4>> visibilities)
+inline void print_visibilities(const Polarizations *visibilities)
 {
     std::cout << ">>> Printing all Visibilities." << std::endl;
     for (unsigned bl = 0; bl < NR_BASELINES; bl++) {
         for (unsigned time = 0; time < NR_TIMESTEPS; time++) {
             for (unsigned chan = 0; chan < NR_CHANNELS; chan++) {
-                std::array<std::complex<float>, 4> value = visibilities[bl * NR_TIMESTEPS * NR_CHANNELS +
-                                                                        time * NR_CHANNELS + chan];
-
                 std::cout << "This is Baseline, Timestep, Channel: " << bl << ", " << time << ", " << chan << std::endl;
-                std::cout << "- XX: " << value[0] << std::endl;
-                std::cout << "- XY: " << value[1] << std::endl;
-                std::cout << "- YX: " << value[2] << std::endl;
-                std::cout << "- YY: " << value[3] << std::endl;
-                std::cout << std::endl;
+                print_polarizations(visibilities[bl * NR_TIMESTEPS * NR_CHANNELS + time * NR_CHANNELS + chan]);
             }
         }
     }
@@ -68,8 +71,7 @@ void printVisibilities(
     std::cout << std::endl;
 }
 
-void printBaselines(
-    const std::array<std::array<int, 2>, NR_BASELINES> stations)
+inline void print_baselines(const StationPair *stations)
 {
     std::cout << ">>> Printing all Baselines." << std::endl;
     for (unsigned i = 0; i < NR_BASELINES; i++) {
@@ -81,8 +83,7 @@ void printBaselines(
     std::cout << std::endl;
 }
 
-void printSpheroidal(
-    const std::array<float, SUBGRID_SIZE * SUBGRID_SIZE> spheroidal)
+inline void print_spheroidal(const float *spheroidal)
 {
     std::cout << ">>> Printing all Spheroidal." << std::endl;
     for (unsigned i = 0; i < SUBGRID_SIZE * SUBGRID_SIZE; i++) {
@@ -93,24 +94,17 @@ void printSpheroidal(
     std::cout << std::endl;
 }
 
-void printAterms(
-    const std::vector<std::array<std::complex<float>, 4>>& aterms)
+inline void print_aterms(const Polarizations *aterms)
 {
     std::cout << ">>> Printing all Aterms." << std::endl;
     for (unsigned ts = 0; ts < NR_TIMESLOTS; ts++) {
         for (unsigned station = 0; station < NR_STATIONS; station++) {
             for (unsigned y = 0; y < SUBGRID_SIZE; y++) {
                 for (unsigned x = 0; x < SUBGRID_SIZE; x++) {
-                    std::array<std::complex<float>, 4> values = aterms[ts * NR_STATIONS * SUBGRID_SIZE * SUBGRID_SIZE +
-                                                                       station * SUBGRID_SIZE * SUBGRID_SIZE +
-                                                                       y * SUBGRID_SIZE + x];
-
-                    std::cout << "This is Timeslot, Station, Subgrid position (y, x): " << ts << ", " << station << ", " << y << ", " << x << std::endl;
-                    std::cout << "- XX: " << values[0] << std::endl;
-                    std::cout << "- XY: " << values[1] << std::endl;
-                    std::cout << "- YX: " << values[2] << std::endl;
-                    std::cout << "- YY: " << values[3] << std::endl;
-                    std::cout << std::endl;
+                    std::cout << "This is Timeslot, Station, Subgrid position (y, x): "
+                              << ts << ", " << station << ", " << y << ", " << x << std::endl;
+                    print_polarizations(aterms[ts * NR_STATIONS * SUBGRID_SIZE * SUBGRID_SIZE +
+                                               station * SUBGRID_SIZE * SUBGRID_SIZE + y * SUBGRID_SIZE + x]);
                 }
             }
             std::cout << std::endl;
@@ -121,23 +115,22 @@ void printAterms(
     std::cout << std::endl;
 }
 
-void printMetadata(
-    std::array<std::array<int, 9>, NR_BASELINES * NR_TIMESLOTS> metadata)
+inline void print_metadata(const Metadata *metadata)
 {
     std::cout << ">>> Printing all Metadata." << std::endl;
     for (int i = 0; i < NR_BASELINES; i++) {
         for (int j = 0; j < NR_TIMESLOTS; j++) {
+            const Metadata &m = metadata[i * NR_TIMESLOTS + j];
             std::cout << "This is Baseline, Timeslot: " << i << ", " << j << std::endl;
-
-            std::cout << "baseline offset: " << metadata[i * NR_TIMESLOTS + j][0] << std::endl;
-            std::cout << "time offset:     " << metadata[i * NR_TIMESLOTS + j][1] << std::endl;
-            std::cout << "nr timesteps:    " << metadata[i * NR_TIMESLOTS + j][2] << std::endl;
-            std::cout << "a term index:    " << metadata[i * NR_TIMESLOTS + j][3] << std::endl;
-            std::cout << "station1:        " << metadata[i * NR_TIMESLOTS + j][4] << std::endl;
-            std::cout << "station2:        " << metadata[i * NR_TIMESLOTS + j][5] << std::endl;
-            std::cout << "xcoordinate:     " << metadata[i * NR_TIMESLOTS + j][6] << std::endl;
-            std::cout << "ycoordinate:     " << metadata[i * NR_TIMESLOTS + j][7] << std::endl;
-            std::cout << "zcoordinate:     " << metadata[i * NR_TIMESLOTS + j][8] << std::endl;
+            std::cout << "baseline offset: " << m[0] << std::endl;
+            std::cout << "time offset:     " << m[1] << std::endl;
+            std::cout << "nr timesteps:    " << m[2] << std::endl;
+            std::cout << "a term index:    " << m[3] << std::endl;
+            std::cout << "station1:        " << m[4] << std::endl;
+            std::cout << "station2:        " << m[5] << std::endl;
+            std::cout << "xcoordinate:     " << m[6] << std::endl;
+            std::cout << "ycoordinate:     " << m[7] << std::endl;
+            std::cout << "zcoordinate:     " << m[8] << std::endl;
             std::cout << std::endl;
         }
     }
@@ -145,16 +138,16 @@ void printMetadata(
     std::cout << std::endl;
 }
 
-void printSubgrid(
-    std::vector<std::complex<float>> subgrids)
+inline void print_subgrids(const std::complex<float> *subgrid)
 {
     for (unsigned s = 0; s < NR_SUBGRIDS; s++) {
         for (unsigned y = 0; y < SUBGRID_SIZE; y++) {
             for (unsigned x = 0; x < SUBGRID_SIZE; x++) {
                 for (unsigned c = 0; c < NR_CORRELATIONS; c++) {
-                    std::complex<float> value = subgrids[s * NR_CORRELATIONS * SUBGRID_SIZE * SUBGRID_SIZE +
-                                                         c * SUBGRID_SIZE * SUBGRID_SIZE + y * SUBGRID_SIZE + x];
-                    std::cout << "This is Subgrid, Subgrid position (y, x), Correlation: " << s << ", " << y << ", " << x << ", " << c << std::endl;
+                    std::complex<float> value = subgrid[s * NR_CORRELATIONS * SUBGRID_SIZE * SUBGRID_SIZE +
+                                                        c * SUBGRID_SIZE * SUBGRID_SIZE + y * SUBGRID_SIZE + x];
+                    std::cout << "This is Subgrid, Subgrid position (y, x), Correlation: "
+                              << s << ", " << y << ", " << x << ", " << c << std::endl;
                     std::cout << value << std::endl;
                     std::cout << std::endl;
                 }

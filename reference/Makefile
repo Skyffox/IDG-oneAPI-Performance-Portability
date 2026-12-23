@@ -1,20 +1,30 @@
-# Compiler flags
+# Reference gridder, parallelised with OpenMP.
 CXX = icpx
 
-# Intel I5 personal machine
+# CPU build (tuned on an Intel i5).
 CXXFLAGS_CPU = -std=c++17 -march=native -O3 -fiopenmp
 
-# iris optimization flags
+# GPU build with OpenMP offloading (tuned on an Intel Iris Xe).
 CXXFLAGS_GPU = -std=c++17 -march=native -O3 -fiopenmp -fopenmp-targets=spir64
 
+# `make PARAMS=big` builds with the big parameter set (see common/parameters.h).
+ifeq ($(PARAMS),big)
+CXXFLAGS_CPU += -DIDG_BIG_PARAM
+CXXFLAGS_GPU += -DIDG_BIG_PARAM
+endif
 
-all:: gridder-cpu gridder-gpu
+SOURCES = gridder.cpp init.cpp run-gridder.cpp
+
+# The build targets are phony, so a change of PARAMS always rebuilds.
+.PHONY: all gridder-cpu gridder-gpu clean
+
+all: gridder-cpu gridder-gpu
 
 gridder-cpu:
-	$(CXX) $(CXXFLAGS_CPU) -o run-gridder-cpu gridder.cpp init.cpp run-gridder.cpp
+	$(CXX) $(CXXFLAGS_CPU) -o run-gridder-cpu $(SOURCES)
 
 gridder-gpu:
-	$(CXX) $(CXXFLAGS_GPU) -o run-gridder-gpu gridder.cpp init.cpp run-gridder.cpp
+	$(CXX) $(CXXFLAGS_GPU) -o run-gridder-gpu $(SOURCES)
 
 clean:
-	rm -rf run-gridder-cpu run-gridder-gpu
+	rm -f run-gridder-cpu run-gridder-gpu

@@ -1,58 +1,48 @@
-#include <cassert>
+// Generation of the synthetic input data for the reference gridder.
+//
+// The random values come from rand(), so call srand() first to get reproducible data.
+#pragma once
 
+#include <complex>
+
+#include "../common/parameters.h"
+#include "kernel_math.h"
 #include "types.h"
-#include "math.h"
 
 
-#define GRID_SIZE            1024
-#define NR_CORRELATIONS      4
-#define SUBGRID_SIZE         32
-#define IMAGE_SIZE           0.01f
-#define W_STEP               0
-#define NR_CHANNELS          16 // number of channels per subgrid
-#define NR_STATIONS          10 // NOTE: small param uses 10 and big param 48
-#define NR_TIMESLOTS         2 // NOTE: small param uses 2 and big param 4
-#define NR_TIMESTEPS_SUBGRID 128 // number of timesteps per subgrid
-#define NR_TIMESTEPS         (NR_TIMESTEPS_SUBGRID * NR_TIMESLOTS) // number of timesteps per baseline
-#define NR_BASELINES         ((NR_STATIONS * (NR_STATIONS - 1)) / 2)
-#define NR_SUBGRIDS          (NR_BASELINES * NR_TIMESLOTS)
+// Fill the uvw coordinates [baselines][timesteps] with an ellipse per baseline.
+void initialize_uvw(unsigned int grid_size, idg::Array2D<idg::UVWCoordinate<float>> &uvw);
 
+// Fill the channel frequencies.
+void initialize_frequencies(idg::Array1D<float> &frequencies);
 
-void initialize_uvw(
-    unsigned int grid_size,
-    idg::Array2D<idg::UVWCoordinate<float>>& uvw);
+// Compute the wavenumber of every channel frequency.
+void initialize_wavenumbers(const idg::Array1D<float> &frequencies, idg::Array1D<float> &wavenumbers);
 
-void initialize_frequencies(
-    idg::Array1D<float>& frequencies);
-
-void initialize_wavenumbers(
-    const idg::Array1D<float>& frequencies,
-    idg::Array1D<float>& wavenumbers);
-
+// Fill the visibilities [baselines][timesteps][channels] of a single point source.
 void initialize_visibilities(
     unsigned int grid_size,
     float image_size,
-    const idg::Array1D<float>& frequencies,
-    const idg::Array2D<idg::UVWCoordinate<float>>& uvw,
-    idg::Array3D<idg::Visibility<std::complex<float>>>& visibilities);
+    const idg::Array1D<float> &frequencies,
+    const idg::Array2D<idg::UVWCoordinate<float>> &uvw,
+    idg::Array3D<idg::Visibility<std::complex<float>>> &visibilities);
 
-void initialize_baselines(
-    unsigned int nr_stations,
-    idg::Array1D<idg::Baseline>& baselines);
+// Fill the station pair of every baseline.
+void initialize_baselines(unsigned int nr_stations, idg::Array1D<idg::Baseline> &baselines);
 
-void initialize_spheroidal(
-    idg::Array2D<float>& spheroidal);
+// Fill the spheroidal taper [subgrid size][subgrid size].
+void initialize_spheroidal(idg::Array2D<float> &spheroidal);
 
-void initialize_aterms(
-    const idg::Array2D<float>& spheroidal,
-    idg::Array4D<idg::Matrix2x2<std::complex<float>>>& aterms);
+// Fill the a-terms [timeslots][stations][subgrid size][subgrid size] from the spheroidal.
+void initialize_aterms(const idg::Array2D<float> &spheroidal, idg::Array4D<idg::Matrix2x2<std::complex<float>>> &aterms);
 
+// Fill the metadata of every subgrid.
 void initialize_metadata(
     unsigned int grid_size,
     unsigned int nr_timeslots,
     unsigned int nr_timesteps_subgrid,
-    const idg::Array1D<idg::Baseline>& baselines,
-    idg::Array1D<idg::Metadata>& metadata);
+    const idg::Array1D<idg::Baseline> &baselines,
+    idg::Array1D<idg::Metadata> &metadata);
 
-void initialize_subgrids(
-	idg::Array4D<std::complex<float>>& subgrids);
+// Fill the subgrids [subgrids][correlations][subgrid size][subgrid size] with a recognisable pattern.
+void initialize_subgrids(idg::Array4D<std::complex<float>> &subgrids);

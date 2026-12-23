@@ -1,4 +1,8 @@
+# Executables
 run-gridder
 run-gridder-cpu
 run-gridder-gpu
 run-compare
+
+# Byte-compiled Python
+__pycache__/

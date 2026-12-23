@@ -1,258 +1,186 @@
-"""Plot all the data"""
+"""
+Plot the benchmark results stored by benchmark.py.
 
-import warnings
-warnings.filterwarnings("ignore")
+Every figure has a cluster of bars per implementation and a bar per machine, showing the mean over all runs with the
+standard deviation as error bar. The figures are written to plots/<params>/.
+
+Usage (from any directory):
+    python plot.py [--params small|big]
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
 
 import matplotlib
-matplotlib.use('Agg')
-matplotlib.rcParams.update({'font.size': 22})
 
-import matplotlib.pyplot as plt
-import numpy as np
+matplotlib.use("Agg")
+matplotlib.rcParams.update({"font.size": 22})
 
-from os import listdir
-from os.path import isfile, join
+import matplotlib.pyplot as plt  # noqa: E402  (the backend must be selected first)
+import numpy as np  # noqa: E402
+
+ROOT_DIR = Path(__file__).resolve().parent
+IMPLEMENTATIONS = ["reference", "implicit", "buffer"]
+IMPLEMENTATION_LABELS = ["Reference", "Implicit", "Buffer"]
+
+# The machines in the order of their bars, with the name of their output directory and their legend label.
+MACHINES = [
+    ("i5", "Core i5-6200U CPU @ 2.30GHz"),
+    ("gold", "Xeon Gold 6128 CPU @ 3.40GHz"),
+    ("platinum", "Xeon Platinum 8153 CPU @ 2.00GHz"),
+    ("gen9cpu", "Xeon E-2176G CPU @ 3.70GHz"),
+    ("iriscpu", "Core i9-10920X CPU @ 3.50GHz"),
+    ("gen9", "UHD Graphics P630"),
+    ("iris", "Iris Xe MAX Graphics"),
+]
+
+# (stations, timeslots) per parameter set; must match common/parameters.h.
+PARAMETER_SETS = {"small_param": (10, 2), "big_param": (48, 4)}
+NR_TIMESTEPS_SUBGRID = 128
+NR_CHANNELS = 16
+
+# The width of a single bar.
+BAR_WIDTH = 0.12
+
+# Every executable prints one value in nanoseconds per line; the SYCL implementations first print the device name.
+# The statistics computed from them, in order, are:
+#   reference/implicit: creation | initialisation | empty kernel | kernel | kernel + empty kernel
+#   buffer:             creation | initialisation | buffer creation | empty kernel | kernel |
+#                       initialisation + buffer creation | kernel + empty kernel
+# The measured kernel time is shown as "kernel minus empty"; the kernel plus the empty kernel as "kernel duration".
 
 
-path = "/home/julius/Downloads/idg-fpga-master/thesis/"
+@dataclass(frozen=True)
+class Figure:
+    """One figure: which statistic it shows per implementation, and how."""
 
-# data_size = "small_param"
-data_size = "big_param"
+    name: str
+    statistic: dict[str, int]
+    per_visibility: bool = False
 
-path_buffer = path + "buffer/output/" + data_size + "/"
-path_ref = path + "reference/output/" + data_size + "/"
-path_implicit = path + "implicit/output/" + data_size + "/"
 
-# NR_BASELINES * NR_TIMESTEPS * NR_CHANNELS or ((NR_STATIONS * (NR_STATIONS - 1)) / 2) * (NR_TIMESTEPS_SUBGRID * NR_TIMESLOTS) * NR_CHANNELS
-# small params: (10 * 9) / 2) * (128 * 2) * 16 = 184320
-# big params:   (48 * 47) / 2) * (128 * 4) * 16 = 9240576
-# visibilities = 184320
-visibilities = 9240576
+def statistics(reference: int, buffer: int) -> dict[str, int]:
+    """Return the index of a statistic per implementation; implicit has the same layout as reference."""
+    return {"reference": reference, "implicit": reference, "buffer": buffer}
 
-# the width of the bars of the plots
-width = 0.12
 
-# ---------------------------------------------------------------------------------------------------------------------
-# ---------------------------------------------------------------------------------------------------------------------
+FIGURES = [
+    Figure("create", statistics(0, 0)),
+    Figure("init", statistics(1, 5)),
+    Figure("empty_kernel", statistics(2, 3)),
+    Figure("kernel_duration", statistics(4, 6)),
+    Figure("kernel_minus_empty", statistics(3, 4)),
+    Figure("kernel_duration_visibilities", statistics(4, 6), per_visibility=True),
+    Figure("kernel_minus_empty_visibilities", statistics(3, 4), per_visibility=True),
+]
 
-# NOTE: Order of input data!
-# The input files are in the following order:
-# Reference:    object creation | object initialisation | kernel duration (empty) | kernel duration - empty
-# Implicit:     object creation | object initialisation | kernel duration (empty) | kernel duration - empty
-# Buffer:       object creation | object initialisation | buffer creation/initialisation | kernel duration (empty) | kernel duration - empty
 
-# NOTE: The output files are in the following order:
-# Reference:    object creation | object initialisation | kernel (empty) | kernel-empty | kernel duration
-# Implicit:     object creation | object initialisation | kernel (empty) | kernel-empty | kernel duration
-# Buffer:       object creation | object initialisation | buffer init | kernel (empty) | kernel-empty | init+buffer | kernel duration
+def read_timings(directory: Path, has_device_line: bool) -> list[list[float]]:
+    """Read the timings of every run in a directory, in milliseconds.
 
-def read_data(path, type=None):
-    files = [f for f in listdir(path) if isfile(join(path, f))]
-    data = []
-    tmp = []
+    Args:
+        directory: The directory with one output file per run.
+        has_device_line: Whether the first non-empty line is the device name instead of a timing.
 
-    for f in files:
-        file_data = []
-        it = 1 if type == "ref" else 0
+    Returns:
+        A list per run with the value of every timing line.
+    """
+    runs = []
+    for path in sorted(file for file in directory.iterdir() if file.is_file()):
+        lines = [line.split() for line in path.read_text(encoding="utf-8").splitlines() if line.split()]
+        if has_device_line:
+            lines = lines[1:]
+        runs.append([float(words[-1]) / 1_000_000 for words in lines])
+    return runs
 
-        for line in open(path + f):
-            line = list(line.strip().split(" "))
-            line = [i for i in line if i != '']
-            if line == []: continue
-            if it > 0: file_data.append(float(line[-1]) / 1000000)
-            it += 1
 
-        data.append(file_data)
+def summarise(directory: Path, implementation: str) -> list[tuple[float, float]]:
+    """Compute the mean and standard deviation of every statistic of one implementation on one machine.
 
-    # NOTE: to quickly check irregularities
-    # print(np.transpose(data))
+    Args:
+        directory: The directory with one output file per run.
+        implementation: "reference", "implicit" or "buffer".
 
-    if type == "buf":
-        kernel_duration = [x[4] + x[3] for x in data]
-        init_plus_init_buf = [x[1] + x[2] for x in data]
-        tmp = [[np.mean(init_plus_init_buf), np.std(init_plus_init_buf)]]
+    Returns:
+        The (mean, standard deviation) of every statistic, in the order described at the top of this file.
+    """
+    runs = read_timings(directory, has_device_line=implementation != "reference")
+    columns = [list(column) for column in zip(*runs)]
+
+    if implementation == "buffer":
+        columns.append([run[1] + run[2] for run in runs])  # Initialisation + buffer creation.
+        columns.append([run[4] + run[3] for run in runs])  # Kernel + empty kernel.
     else:
-        kernel_duration = [x[3] + x[2] for x in data]
+        columns.append([run[3] + run[2] for run in runs])  # Kernel + empty kernel.
 
-    tmp2 = [[np.mean(kernel_duration), np.std(kernel_duration)]]
-    data = np.transpose(data)
-
-    return [[np.mean(x), np.std(x)] for x in data] + tmp + tmp2
+    return [(float(np.mean(column)), float(np.std(column))) for column in columns]
 
 
-def set_to_zero(x_values, y_values):
-    for i, x in enumerate(x_values):
-        if x == 0:
-            y_values[i] = 0
+def plot(figure: Figure, results: dict[str, dict[str, list[tuple[float, float]]]], params: str) -> None:
+    """Draw and save one figure.
 
-    return y_values
+    Args:
+        figure: The figure to draw.
+        results: The statistics per machine and implementation; machines without data are left out.
+        params: The parameter set, "small_param" or "big_param".
+    """
+    stations, timeslots = PARAMETER_SETS[params]
+    visibilities = (stations * (stations - 1)) // 2 * NR_TIMESTEPS_SUBGRID * timeslots * NR_CHANNELS
 
-# ---------------------------------------------------------------------------------------------------------------------
-# ---------------------------------------------------------------------------------------------------------------------
-
-def plot_template(ref_i5, ref_gold, ref_plat, ref_gen9cpu, ref_iriscpu, ref_gen9, ref_iris,
-                  impl_i5, impl_gold, impl_plat, impl_gen9cpu, impl_iriscpu, impl_gen9, impl_iris,
-                  buf_i5, buf_gold, buf_plat, buf_gen9cpu, buf_iriscpu, buf_gen9, buf_iris, type=None):
-
-    labels = ['Reference', 'Implicit', 'Buffer']
-    x = np.arange(len(labels)) # the label locations
-
-    # The first index are the means the second are the standard deviations
-    i5_data   = [[ref_i5[0], impl_i5[0], buf_i5[0]], [ref_i5[1], impl_i5[1], buf_i5[1]]]
-    gold_data = [[ref_gold[0], impl_gold[0], buf_gold[0]], [ref_gold[1], impl_gold[1], buf_gold[1]]]
-    plat_data = [[ref_plat[0], impl_plat[0], buf_plat[0]], [ref_plat[1], impl_plat[1], buf_plat[1]]]
-    gen9cpu_data = [[ref_gen9cpu[0], impl_gen9cpu[0], buf_gen9cpu[0]], [ref_gen9cpu[1], impl_gen9cpu[1], buf_gen9cpu[1]]]
-    iriscpu_data = [[ref_iriscpu[0], impl_iriscpu[0], buf_iriscpu[0]], [ref_iriscpu[1], impl_iriscpu[1], buf_iriscpu[1]]]
-    gen9_data = [[ref_gen9[0], impl_gen9[0], buf_gen9[0]], [ref_gen9[1], impl_gen9[1], buf_gen9[1]]]
-    iris_data = [[ref_iris[0], impl_iris[0], buf_iris[0]], [ref_iris[1], impl_iris[1], buf_iris[1]]]
-
+    x = np.arange(len(IMPLEMENTATIONS))
     fig, ax = plt.subplots()
     fig.set_figwidth(15)
     fig.set_figheight(10)
 
-    if type == "kernel_vis" or type == "empty_kernel_vis":
-        bar1 = ax.bar(x - (width * 3), np.around(np.divide(visibilities, i5_data[0])), width, label='Core i5-6200U CPU @ 2.30GHz', edgecolor='k')
-        bar2 = ax.bar(x - (width * 2), np.around(np.divide(visibilities, gold_data[0])), width, label='Xeon Gold 6128 CPU @ 3.40GHz', edgecolor='k')
-        bar3 = ax.bar(x - width, np.around(np.divide(visibilities, plat_data[0])), width, label='Xeon Platinum 8153 CPU @ 2.00GHz', edgecolor='k')
-        bar4 = ax.bar(x, np.around(np.divide(visibilities, gen9cpu_data[0])), width, label='Xeon E-2176G CPU @ 3.70GHz', edgecolor='k')
-        bar5 = ax.bar(x + width, np.around(np.divide(visibilities, iriscpu_data[0])), width, label='Core i9-10920X CPU @ 3.50GHz', edgecolor='k')
-        bar6 = ax.bar(x + (width * 2), np.around(np.divide(visibilities, gen9_data[0])), width, label='UHD Graphics P630', edgecolor='k')
+    for position, (machine, label) in enumerate(MACHINES):
+        if machine not in results:
+            continue
+        stats = [results[machine][implementation][figure.statistic[implementation]] for implementation in IMPLEMENTATIONS]
+        means = [mean for mean, _ in stats]
+        offset = BAR_WIDTH * (position - 3)
 
-        if data_size == "small_param":
-            bar7 = ax.bar(x + (width * 3), np.around(np.divide(visibilities, iris_data[0])), width, label='Iris Xe MAX Graphics', edgecolor='k')
+        if figure.per_visibility:
+            bars = ax.bar(x + offset, np.around(np.divide(visibilities, means)), BAR_WIDTH, label=label, edgecolor="k")
+        else:
+            heights = np.around(means)
+            # Bars that round to zero get no error bar.
+            errors = [0 if height == 0 else deviation for height, (_, deviation) in zip(heights, stats)]
+            bars = ax.bar(x + offset, heights, BAR_WIDTH, yerr=errors, label=label, edgecolor="k")
+        ax.bar_label(bars, fontsize=12)
 
-        ax.set_ylabel('Visibilities per second')
-    else:
-        bar1_values = np.around(i5_data[0])
-        bar2_values = np.around(gold_data[0])
-        bar3_values = np.around(plat_data[0])
-        bar4_values = np.around(gen9cpu_data[0])
-        bar5_values = np.around(iriscpu_data[0])
-        bar6_values = np.around(gen9_data[0])
-
-        set_to_zero(bar1_values, i5_data[1])
-        set_to_zero(bar2_values, gold_data[1])
-        set_to_zero(bar3_values, plat_data[1])
-        set_to_zero(bar4_values, gen9cpu_data[1])
-        set_to_zero(bar5_values, iriscpu_data[1])
-        set_to_zero(bar6_values, gen9_data[1])
-
-        bar1 = ax.bar(x - (width * 3), bar1_values, width, yerr=i5_data[1], label='Core i5-6200U CPU @ 2.30GHz', edgecolor='k')
-        bar2 = ax.bar(x - (width * 2), bar2_values, width, yerr=gold_data[1], label='Xeon Gold 6128 CPU @ 3.40GHz', edgecolor='k')
-        bar3 = ax.bar(x - width, bar3_values, width, yerr=plat_data[1], label='Xeon Platinum 8153 CPU @ 2.00GHz', edgecolor='k')
-        bar4 = ax.bar(x, bar4_values, width, yerr=gen9cpu_data[1], label='Xeon E-2176G CPU @ 3.70GHz', edgecolor='k')
-        bar5 = ax.bar(x + width, bar5_values, width, yerr=iriscpu_data[1], label='Core i9-10920X CPU @ 3.50GHz', edgecolor='k')
-        bar6 = ax.bar(x + (width * 2), bar6_values, width, yerr=gen9_data[1], label='UHD Graphics P630', edgecolor='k')
-
-        if data_size == "small_param":
-            bar7_values = np.around(iris_data[0])
-
-            set_to_zero(bar7_values, iris_data[1])
-
-            bar7 = ax.bar(x + (width * 3), bar7_values, width, yerr=iris_data[1], label='Iris Xe MAX Graphics', edgecolor='k')
-
-        ax.set_ylabel('Execution time (in milliseconds)')
-
-    ax.set_xlabel('Different implementations and hardware')
-
+    ax.set_ylabel("Visibilities per second" if figure.per_visibility else "Execution time (in milliseconds)")
+    ax.set_xlabel("Different implementations and hardware")
     ax.set_xticks(x)
-    ax.set_xticklabels(labels)
-    ax.legend(fontsize=14, bbox_to_anchor=(0., 1.02, 1., .102), loc=3, ncol=3, mode="expand", borderaxespad=0.)
-
-    ax.bar_label(bar1, fontsize=12)
-    ax.bar_label(bar2, fontsize=12)
-    ax.bar_label(bar3, fontsize=12)
-    ax.bar_label(bar4, fontsize=12)
-    ax.bar_label(bar5, fontsize=12)
-    ax.bar_label(bar6, fontsize=12)
-
-    if data_size == "small_param":
-        ax.bar_label(bar7, fontsize=12)
+    ax.set_xticklabels(IMPLEMENTATION_LABELS)
+    ax.legend(fontsize=14, bbox_to_anchor=(0.0, 1.02, 1.0, 0.102), loc=3, ncol=3, mode="expand", borderaxespad=0.0)
 
     plt.grid(True)
     fig.tight_layout()
 
-    if type == "creation":
-        plt.savefig(path + "plots/" + data_size + "/" + data_size + "_create.png")
-    if type == "init":
-        plt.savefig(path + "plots/" + data_size + "/" + data_size + "_init.png")
-    if type == "empty":
-        plt.savefig(path + "plots/" + data_size + "/" + data_size + "_empty_kernel.png")
-    if type == "kernel":
-        plt.savefig(path + "plots/" + data_size + "/" + data_size + "_kernel_duration.png")
-    if type == "empty_kernel":
-        plt.savefig(path + "plots/" + data_size + "/" + data_size + "_kernel_minus_empty.png")
-    if type == "kernel_vis":
-        plt.savefig(path + "plots/" + data_size + "/" + data_size + "_kernel_duration_visibilities.png")
-    if type == "empty_kernel_vis":
-        plt.savefig(path + "plots/" + data_size + "/" + data_size + "_kernel_minus_empty_visibilities.png")
+    output_dir = ROOT_DIR / "plots" / params
+    output_dir.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_dir / f"{params}_{figure.name}.png")
+    plt.close(fig)
 
-# ---------------------------------------------------------------------------------------------------------------------
-# ---------------------------------------------------------------------------------------------------------------------
 
-# Raw data, Plot performance data using 1 cluster per version, and 1 colored-bar per machine
-i5_ref      = read_data(path_ref + "i5/", type="ref")
-gold_ref    = read_data(path_ref + "gold/", type="ref")
-plat_ref    = read_data(path_ref + "platinum/", type="ref")
-gen9_ref    = read_data(path_ref + "gen9/", type="ref")
-gen9cpu_ref = read_data(path_ref + "gen9cpu/", type="ref")
-iriscpu_ref = read_data(path_ref + "iriscpu/", type="ref")
+def main() -> None:
+    """Read all benchmark results of a parameter set and draw every figure."""
+    parser = argparse.ArgumentParser(description="Plot the benchmark results.")
+    parser.add_argument("--params", choices=["small", "big"], default="small", help="parameter set to plot")
+    params = f"{parser.parse_args().params}_param"
 
-i5_impl      = read_data(path_implicit + "i5/")
-gold_impl    = read_data(path_implicit + "gold/")
-plat_impl    = read_data(path_implicit + "platinum/")
-gen9_impl    = read_data(path_implicit + "gen9/")
-gen9cpu_impl = read_data(path_implicit + "gen9cpu/")
-iriscpu_impl = read_data(path_implicit + "iriscpu/")
+    results = {}
+    for machine, _ in MACHINES:
+        directories = {implementation: ROOT_DIR / implementation / "output" / params / machine for implementation in IMPLEMENTATIONS}
+        if all(directory.is_dir() for directory in directories.values()):
+            results[machine] = {implementation: summarise(directory, implementation) for implementation, directory in directories.items()}
 
-i5_buf      = read_data(path_buffer + "i5/", type="buf")
-gold_buf    = read_data(path_buffer + "gold/", type="buf")
-plat_buf    = read_data(path_buffer + "platinum/", type="buf")
-gen9_buf    = read_data(path_buffer + "gen9/", type="buf")
-gen9cpu_buf = read_data(path_buffer + "gen9cpu/", type="buf")
-iriscpu_buf = read_data(path_buffer + "iriscpu/", type="buf")
+    for figure in FIGURES:
+        plot(figure, results, params)
 
-if data_size == "small_param":
-    iris_ref    = read_data(path_ref + "iris/", type="ref")
-    iris_impl   = read_data(path_implicit + "iris/")
-    iris_buf    = read_data(path_buffer + "iris/", type="buf")
-else:
-    # NOTE: since no iris data exists for the big_param
-    iris_ref  = [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
-    iris_impl = [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
-    iris_buf  = [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
 
-# Plot the object creation
-plot_template(i5_ref[0], gold_ref[0], plat_ref[0], gen9cpu_ref[0], iriscpu_ref[0], gen9_ref[0], iris_ref[0], \
-              i5_impl[0], gold_impl[0], plat_impl[0], gen9cpu_impl[0], iriscpu_impl[0], gen9_impl[0], iris_impl[0], \
-              i5_buf[0], gold_buf[0], plat_buf[0], gen9cpu_buf[0], iriscpu_buf[0], gen9_buf[0], iris_buf[0], type="creation")
-
-# Plot the object initialisation
-plot_template(i5_ref[1], gold_ref[1], plat_ref[1], gen9cpu_ref[1], iriscpu_ref[1], gen9_ref[1], iris_ref[1], \
-              i5_impl[1], gold_impl[1], plat_impl[1], gen9cpu_impl[1], iriscpu_impl[1], gen9_impl[1], iris_impl[1], \
-              i5_buf[5], gold_buf[5], plat_buf[5], gen9cpu_buf[5], iriscpu_buf[5], gen9_buf[5], iris_buf[5], type="init")
-
-# Plot the empty kernels
-plot_template(i5_ref[2], gold_ref[2], plat_ref[2], gen9cpu_ref[2], iriscpu_ref[2], gen9_ref[2], iris_ref[2], \
-              i5_impl[2], gold_impl[2], plat_impl[2], gen9cpu_impl[2], iriscpu_impl[2], gen9_impl[2], iris_impl[2], \
-              i5_buf[3], gold_buf[3], plat_buf[3], gen9cpu_buf[3], iriscpu_buf[3], gen9_buf[3], iris_buf[3], type="empty")
-
-# Plot the kernel duration
-plot_template(i5_ref[4], gold_ref[4], plat_ref[4], gen9cpu_ref[4], iriscpu_ref[4], gen9_ref[4], iris_ref[4], \
-              i5_impl[4], gold_impl[4], plat_impl[4], gen9cpu_impl[4], iriscpu_impl[4], gen9_impl[4], iris_impl[4], \
-              i5_buf[6], gold_buf[6], plat_buf[6], gen9cpu_buf[6], iriscpu_buf[6], gen9_buf[6], iris_buf[6], type="kernel")
-
-# Plot kernel duration minus the empty kernel
-plot_template(i5_ref[3], gold_ref[3], plat_ref[3], gen9cpu_ref[3], iriscpu_ref[3], gen9_ref[3], iris_ref[3], \
-              i5_impl[3], gold_impl[3], plat_impl[3], gen9cpu_impl[3], iriscpu_impl[3], gen9_impl[3], iris_impl[3], \
-              i5_buf[4], gold_buf[4], plat_buf[4], gen9cpu_buf[4], iriscpu_buf[4], gen9_buf[4], iris_buf[4], type="empty_kernel")
-
-# Plot the kernel duration expressed as visibilities per second
-plot_template(i5_ref[4], gold_ref[4], plat_ref[4], gen9cpu_ref[4], iriscpu_ref[4], gen9_ref[4], iris_ref[4], \
-              i5_impl[4], gold_impl[4], plat_impl[4], gen9cpu_impl[4], iriscpu_impl[4], gen9_impl[4], iris_impl[4], \
-              i5_buf[6], gold_buf[6], plat_buf[6], gen9cpu_buf[6], iriscpu_buf[6], gen9_buf[6], iris_buf[6], type="kernel_vis")
-
-# Plot the kernel duration minus the empty kernel expressed as visibilities per second
-plot_template(i5_ref[3], gold_ref[3], plat_ref[3], gen9cpu_ref[3], iriscpu_ref[3], gen9_ref[3], iris_ref[3], \
-              i5_impl[3], gold_impl[3], plat_impl[3], gen9cpu_impl[3], iriscpu_impl[3], gen9_impl[3], iris_impl[3], \
-              i5_buf[4], gold_buf[4], plat_buf[4], gen9cpu_buf[4], iriscpu_buf[4], gen9_buf[4], iris_buf[4], type="empty_kernel_vis")
+if __name__ == "__main__":
+    main()

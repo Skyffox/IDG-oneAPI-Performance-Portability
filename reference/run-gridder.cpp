@@ -1,13 +1,10 @@
-#include <omp.h>
-#include <iostream>
-#include <sstream>
-#include <fstream>
-#include <iomanip>
+// Benchmark of the reference gridder.
 #include <chrono>
+#include <cstdlib>
+#include <iostream>
 
-#include "init.h"
 #include "gridder.h"
-
+#include "init.h"
 
 using namespace std::chrono;
 
@@ -26,10 +23,8 @@ int main(int argc, char **argv)
     idg::Array4D<std::complex<float>> subgrids(NR_SUBGRIDS, NR_CORRELATIONS, SUBGRID_SIZE, SUBGRID_SIZE);
     auto end_create = steady_clock::now();
 
-    // Initialize random number generator
     srand(0);
 
-    // Initialize data structures
     auto begin_init = steady_clock::now();
     initialize_uvw(GRID_SIZE, uvw);
     initialize_frequencies(frequencies);
@@ -42,7 +37,7 @@ int main(int argc, char **argv)
     initialize_subgrids(subgrids);
     auto end_init = steady_clock::now();
 
-    // Test empty kernel for communication speed
+    // The empty kernel measures the overhead of launching a kernel and moving its data.
     auto begin_kernel_empty = steady_clock::now();
     kernel_gridder_empty(
         NR_SUBGRIDS, GRID_SIZE, SUBGRID_SIZE, IMAGE_SIZE, W_STEP, NR_CHANNELS, NR_STATIONS,
@@ -51,7 +46,6 @@ int main(int argc, char **argv)
         subgrids.data());
     auto end_kernel_empty = steady_clock::now();
 
-    // Run reference
     auto begin_kernel = steady_clock::now();
     kernel_gridder(
         NR_SUBGRIDS, GRID_SIZE, SUBGRID_SIZE, IMAGE_SIZE, W_STEP, NR_CHANNELS, NR_STATIONS,
@@ -60,11 +54,12 @@ int main(int argc, char **argv)
         subgrids.data());
     auto end_kernel = steady_clock::now();
 
-    auto create_time = duration_cast<nanoseconds>(end_create - begin_create).count();
-    auto init_time = duration_cast<nanoseconds>(end_init - begin_init).count();
+    auto create_time       = duration_cast<nanoseconds>(end_create - begin_create).count();
+    auto init_time         = duration_cast<nanoseconds>(end_init - begin_init).count();
     auto kernel_time_empty = duration_cast<nanoseconds>(end_kernel_empty - begin_kernel_empty).count();
-    auto kernel_time = duration_cast<nanoseconds>(end_kernel - begin_kernel).count();
+    auto kernel_time       = duration_cast<nanoseconds>(end_kernel - begin_kernel).count();
 
+    // plot.py parses these lines: the value is the last word of every line.
     std::cout << ">> Object creation:         " << create_time << std::endl;
     std::cout << ">> Object initialisation:   " << init_time << std::endl;
     std::cout << ">> Kernel duration (empty): " << kernel_time_empty << std::endl;

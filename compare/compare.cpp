@@ -1,71 +1,60 @@
-#include <iostream>
-#include <fstream>
+// Compare the subgrids produced by every implementation and machine with the reference subgrids of the i5.
+//
+// Usage: ./run-compare [output directory]   (default: output/)
+// The output directory holds <implementation>/<machine>.txt files with one complex number "(re,im)" per line.
+#include <algorithm>
+#include <cmath>
 #include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <string>
 #include <vector>
 
+#include "../common/parameters.h"
 
-#define GRID_SIZE            1024
-#define NR_CORRELATIONS      4
-#define SUBGRID_SIZE         32
-#define NR_STATIONS          10
-#define NR_TIMESLOTS         2
-#define NR_BASELINES         ((NR_STATIONS * (NR_STATIONS - 1)) / 2)
-#define NR_SUBGRIDS          (NR_BASELINES * NR_TIMESLOTS)
-#define ARRAY_SIZE           NR_SUBGRIDS * NR_CORRELATIONS * SUBGRID_SIZE * SUBGRID_SIZE
+namespace {
+
+constexpr int ARRAY_SIZE = NR_SUBGRIDS * NR_CORRELATIONS * SUBGRID_SIZE * SUBGRID_SIZE;
+
+// The subgrids of the i5 reference run are the ground truth for every comparison.
+const std::string GROUND_TRUTH_MACHINE = "i5";
+const std::vector<std::string> MACHINES = {"i5", "gold", "platinum", "gen9", "gen9cpu", "iris", "iriscpu"};
+const std::vector<std::string> IMPLEMENTATIONS = {"reference", "buffer", "implicit"};
+
+using Subgrids = std::vector<std::complex<float>>;
 
 
-// computes sqrt(A^2 - B^2) / n
-void get_accuracy(
-    std::vector<std::complex<float>> subgrid,
-    std::vector<std::complex<float>> subgrid_ref)
+// Print the error of a set of subgrids against the reference subgrids and whether it is within tolerance.
+//
+// The error is the root mean square difference over all non-zero reference pixels, with the real and imaginary
+// parts scaled by the largest real and imaginary reference value (or by 1 if that is larger).
+void print_accuracy(const Subgrids &subgrid, const Subgrids &subgrid_ref)
 {
+    float r_max = 1;
+    float i_max = 1;
+    for (int index = 0; index < ARRAY_SIZE; index++) {
+        r_max = std::max(r_max, subgrid_ref[index].real());
+        i_max = std::max(i_max, subgrid_ref[index].imag());
+    }
+
+    // The pixels are visited per subgrid in (y, x, correlation) order; keep that order, because it determines how
+    // rounding errors accumulate in the sums.
     double r_error = 0.0;
     double i_error = 0.0;
     int nnz = 0;
-
-    float r_max = 1;
-    float i_max = 1;
-
-    for (unsigned s = 0; s < NR_SUBGRIDS; s++) {
-        for (unsigned y = 0; y < SUBGRID_SIZE; y++) {
-            for (unsigned x = 0; x < SUBGRID_SIZE; x++) {
-                for (unsigned c = 0; c < NR_CORRELATIONS; c++) {
-                    int index = s * NR_CORRELATIONS * SUBGRID_SIZE * SUBGRID_SIZE + c * SUBGRID_SIZE * SUBGRID_SIZE + y * SUBGRID_SIZE + x;
-
-                    float r_value = subgrid_ref[index].real();
-                    float i_value = subgrid_ref[index].imag();
-
-                    if (r_value > r_max) {
-                        r_max = r_value;
-                    }
-                    if (i_value > i_max) {
-                        i_max = i_value;
-                    }
-                }
-            }
-        }
-    }
-
-    int nerrors = 0;
-
-    for (unsigned s = 0; s < NR_SUBGRIDS; s++) {
-        for (unsigned y = 0; y < SUBGRID_SIZE; y++) {
-            for (unsigned x = 0; x < SUBGRID_SIZE; x++) {
-                for (unsigned c = 0; c < NR_CORRELATIONS; c++) {
-                    int index = s * NR_CORRELATIONS * SUBGRID_SIZE * SUBGRID_SIZE + c * SUBGRID_SIZE * SUBGRID_SIZE + y * SUBGRID_SIZE + x;
-
-                    float r_cmp = subgrid[index].real();
-                    float i_cmp = subgrid[index].imag();
-                    float r_ref = subgrid_ref[index].real();
-                    float i_ref = subgrid_ref[index].imag();
-
-                    double r_diff = r_ref - r_cmp;
-                    double i_diff = i_ref - i_cmp;
-
-                    if (fabs(subgrid_ref[index]) > 0.0f) {
-                        if ((fabs(r_diff) > 0.0f || fabs(i_diff) > 0.0f) && nerrors < 16) {
-                            nerrors++;
-                        }
+    for (int s = 0; s < NR_SUBGRIDS; s++) {
+        for (int y = 0; y < SUBGRID_SIZE; y++) {
+            for (int x = 0; x < SUBGRID_SIZE; x++) {
+                for (int c = 0; c < NR_CORRELATIONS; c++) {
+                    int index = s * NR_CORRELATIONS * SUBGRID_SIZE * SUBGRID_SIZE + c * SUBGRID_SIZE * SUBGRID_SIZE +
+                                y * SUBGRID_SIZE + x;
+                    if (std::abs(subgrid_ref[index]) > 0.0f) {
+                        double r_diff = subgrid_ref[index].real() - subgrid[index].real();
+                        double i_diff = subgrid_ref[index].imag() - subgrid[index].imag();
                         nnz++;
                         r_error += (r_diff * r_diff) / r_max;
                         i_error += (i_diff * i_diff) / i_max;
@@ -85,155 +74,60 @@ void get_accuracy(
 
     float grid_error = sqrt(r_error + i_error);
 
-    float tol = GRID_SIZE * GRID_SIZE * std::numeric_limits<float>::epsilon();
-    if (grid_error < tol) {
+    float tolerance = GRID_SIZE * GRID_SIZE * std::numeric_limits<float>::epsilon();
+    if (grid_error < tolerance) {
         std::cout << "Gridding test PASSED!" << std::endl;
     } else {
         std::cout << "Gridding test FAILED!" << std::endl;
     }
 
-    std::cout << "grid_error = " << std::scientific << grid_error << std::endl;
+    std::cout << "grid_error = " << std::scientific << grid_error << std::defaultfloat << std::endl;
     std::cout << std::endl;
 }
 
+// Read subgrids from a file with one complex number per line. Missing values are left at zero.
+Subgrids read_subgrids(const std::string &path)
+{
+    Subgrids subgrids(ARRAY_SIZE);
 
-void read_data(std::string name, std::vector<std::complex<float>>& arr) {
-    std::string s = "/home/julius/Downloads/idg-fpga-master/thesis/compare/output/";
-
-    std::ifstream file(s += name);
-    int i = 0;
-    if (file.is_open()) {
-        std::string line;
-        while (std::getline(file, line)) {
-            std::complex<float> c;
-            std::istringstream is(line);
-            is >> c;
-            arr[i] = c;
-            i++;
-        }
-        file.close();
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        std::cerr << "Warning: cannot open " << path << "; its subgrids are taken to be zero." << std::endl;
+        return subgrids;
     }
+
+    std::string line;
+    for (int i = 0; i < ARRAY_SIZE && std::getline(file, line); i++) {
+        std::istringstream stream(line);
+        stream >> subgrids[i];
+    }
+    return subgrids;
 }
 
+}  // namespace
 
-int main(int argc, char **argv) {
-    // NOTE: ultimate reference
-    std::vector<std::complex<float>> reference_i5(ARRAY_SIZE);
 
-    std::vector<std::complex<float>> reference_gold(ARRAY_SIZE);
-    std::vector<std::complex<float>> reference_platinum(ARRAY_SIZE);
-    std::vector<std::complex<float>> reference_gen9(ARRAY_SIZE);
-    std::vector<std::complex<float>> reference_gen9cpu(ARRAY_SIZE);
-    std::vector<std::complex<float>> reference_iris(ARRAY_SIZE);
-    std::vector<std::complex<float>> reference_iriscpu(ARRAY_SIZE);
+int main(int argc, char **argv)
+{
+    std::string output_dir = argc > 1 ? argv[1] : "output/";
+    if (output_dir.empty() || output_dir.back() != '/') {
+        output_dir += '/';
+    }
 
-    std::vector<std::complex<float>> buffer_i5(ARRAY_SIZE);
-    std::vector<std::complex<float>> buffer_gold(ARRAY_SIZE);
-    std::vector<std::complex<float>> buffer_platinum(ARRAY_SIZE);
-    std::vector<std::complex<float>> buffer_gen9(ARRAY_SIZE);
-    std::vector<std::complex<float>> buffer_gen9cpu(ARRAY_SIZE);
-    std::vector<std::complex<float>> buffer_iris(ARRAY_SIZE);
-    std::vector<std::complex<float>> buffer_iriscpu(ARRAY_SIZE);
+    const Subgrids ground_truth = read_subgrids(output_dir + "reference/" + GROUND_TRUTH_MACHINE + ".txt");
 
-    std::vector<std::complex<float>> implicit_i5(ARRAY_SIZE);
-    std::vector<std::complex<float>> implicit_gold(ARRAY_SIZE);
-    std::vector<std::complex<float>> implicit_platinum(ARRAY_SIZE);
-    std::vector<std::complex<float>> implicit_gen9(ARRAY_SIZE);
-    std::vector<std::complex<float>> implicit_gen9cpu(ARRAY_SIZE);
-    std::vector<std::complex<float>> implicit_iris(ARRAY_SIZE);
-    std::vector<std::complex<float>> implicit_iriscpu(ARRAY_SIZE);
-
-    // -----------------------------------------------------------------------------------------------------------------
-
-    read_data("reference/i5.txt", reference_i5);
-    read_data("reference/gold.txt", reference_gold);
-    read_data("reference/platinum.txt", reference_platinum);
-    read_data("reference/gen9.txt", reference_gen9);
-    read_data("reference/gen9cpu.txt", reference_gen9cpu);
-    read_data("reference/iris.txt", reference_iris);
-    read_data("reference/iriscpu.txt", reference_iriscpu);
-
-    read_data("buffer/i5.txt", buffer_i5);
-    read_data("buffer/gold.txt", buffer_gold);
-    read_data("buffer/platinum.txt", buffer_platinum);
-    read_data("buffer/gen9.txt", buffer_gen9);
-    read_data("buffer/gen9cpu.txt", buffer_gen9cpu);
-    read_data("buffer/iris.txt", buffer_iris);
-    read_data("buffer/iriscpu.txt", buffer_iriscpu);
-
-    read_data("implicit/i5.txt", implicit_i5);
-    read_data("implicit/gold.txt", implicit_gold);
-    read_data("implicit/platinum.txt", implicit_platinum);
-    read_data("implicit/gen9.txt", implicit_gen9);
-    read_data("implicit/gen9cpu.txt", implicit_gen9cpu);
-    read_data("implicit/iris.txt", implicit_iris);
-    read_data("implicit/iriscpu.txt", implicit_iriscpu);
-
-    // -----------------------------------------------------------------------------------------------------------------
-
-    std::cout << "Compare gold reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(reference_gold, reference_i5);
-
-    std::cout << "Compare platinum reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(reference_platinum, reference_i5);
-
-    std::cout << "Compare gen9 reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(reference_gen9, reference_i5);
-
-    std::cout << "Compare gen9 CPU reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(reference_gen9cpu, reference_i5);
-
-    std::cout << "Compare iris reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(reference_iris, reference_i5);
-
-    std::cout << "Compare iris CPU reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(reference_iriscpu, reference_i5);
-
-    std::cout << "--------------------------------------------------------------------------------------\n" << std::endl;
-
-    std::cout << "Compare i5 buffer reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(buffer_i5, reference_i5);
-
-    std::cout << "Compare gold buffer reference with i5 reference subgrids:" << std::endl;
-    get_accuracy(buffer_gold, reference_i5);
-
-    std::cout << "Compare platinum buffer with i5 reference subgrids:" << std::endl;
-    get_accuracy(buffer_platinum, reference_i5);
-
-    std::cout << "Compare gen9 buffer with i5 reference subgrids:" << std::endl;
-    get_accuracy(buffer_gen9, reference_i5);
-
-    std::cout << "Compare gen9 CPU buffer with i5 reference subgrids:" << std::endl;
-    get_accuracy(buffer_gen9cpu, reference_i5);
-
-    std::cout << "Compare iris buffer with i5 reference subgrids:" << std::endl;
-    get_accuracy(buffer_iris, reference_i5);
-
-    std::cout << "Compare iris CPU buffer with i5 reference subgrids:" << std::endl;
-    get_accuracy(buffer_iriscpu, reference_i5);
-
-    std::cout << "--------------------------------------------------------------------------------------\n" << std::endl;
-
-    std::cout << "Compare i5 implicit with i5 reference subgrids:" << std::endl;
-    get_accuracy(implicit_i5, reference_i5);
-
-    std::cout << "Compare gold implicit with i5 reference subgrids:" << std::endl;
-    get_accuracy(implicit_gold, reference_i5);
-
-    std::cout << "Compare platinum implicit with i5 reference subgrids:" << std::endl;
-    get_accuracy(implicit_platinum, reference_i5);
-
-    std::cout << "Compare gen9 implicit with i5 reference subgrids:" << std::endl;
-    get_accuracy(implicit_gen9, reference_i5);
-
-    std::cout << "Compare gen9 CPU implicit with i5 reference subgrids:" << std::endl;
-    get_accuracy(implicit_gen9cpu, reference_i5);
-
-    std::cout << "Compare iris implicit with i5 reference subgrids:" << std::endl;
-    get_accuracy(implicit_iris, reference_i5);
-
-    std::cout << "Compare iris CPU implicit with i5 reference subgrids:" << std::endl;
-    get_accuracy(implicit_iriscpu, reference_i5);
+    for (const std::string &implementation : IMPLEMENTATIONS) {
+        for (const std::string &machine : MACHINES) {
+            // The ground truth itself needs no comparison.
+            if (implementation == "reference" && machine == GROUND_TRUTH_MACHINE) {
+                continue;
+            }
+            std::cout << "Compare " << machine << " " << implementation << " with " << GROUND_TRUTH_MACHINE
+                      << " reference subgrids:" << std::endl;
+            print_accuracy(read_subgrids(output_dir + implementation + "/" + machine + ".txt"), ground_truth);
+        }
+        std::cout << "--------------------------------------------------------------------------------------\n" << std::endl;
+    }
 
     return EXIT_SUCCESS;
 }

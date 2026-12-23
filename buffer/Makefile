@@ -1,13 +1,21 @@
-# Compiler flags
+# SYCL gridder that moves its data with buffers and accessors.
 CXX = dpcpp
-
-# Optimization flags for all machines
 CXXFLAGS = -std=c++17 -march=native -O3 -fsycl
 
-all:: gridder
+# `make PARAMS=big` builds with the big parameter set (see common/parameters.h).
+ifeq ($(PARAMS),big)
+CXXFLAGS += -DIDG_BIG_PARAM
+endif
+
+SOURCES = gridder.dp.cpp ../common/init.dp.cpp run-gridder.dp.cpp
+
+# The build target is phony, so a change of PARAMS always rebuilds.
+.PHONY: all gridder clean
+
+all: gridder
 
 gridder:
-	$(CXX) $(CXXFLAGS) -o run-gridder gridder.dp.cpp init.dp.cpp run-gridder.dp.cpp
+	$(CXX) $(CXXFLAGS) -o run-gridder $(SOURCES)
 
 clean:
-	rm -rf run-gridder
+	rm -f run-gridder

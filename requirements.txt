@@ -1,0 +1,4 @@
+# Python packages for plot.py (benchmark.py only needs the standard library).
+# Install with: python -m pip install -r requirements.txt
+numpy
+matplotlib>=3.4  # Axes.bar_label was added in matplotlib 3.4.
