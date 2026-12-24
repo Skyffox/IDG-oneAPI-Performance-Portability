@@ -1,6 +1,21 @@
 # Introduction
 This repository contains IDG (image-domain gridding) implementations for CPUs and GPUs. The reference implementation uses OpenMP pragmas for parallelism; the versions in `buffer` and `implicit` use the oneAPI (SYCL) programming model. The `compare` directory contains sample output from all implemented versions and tests the outputs for correctness against the reference CPU implementation.
 
+IDG is an algorithm from radio astronomy: it places the measurements of a radio telescope (visibilities) on a regular grid, so that an image of the sky can be made with a Fourier transform. It is computationally heavy, because every visibility contributes to many grid pixels and every contribution needs a sine and a cosine. That makes it a realistic test case for running a complex algorithm on different kinds of hardware.
+
+## What is oneAPI?
+oneAPI is an open, standards-based programming model, led by Intel, for writing one program that runs on different kinds of processors: CPUs, GPUs and FPGAs. Its core is DPC++ (Data Parallel C++), Intel's compiler for SYCL, a royalty-free standard of the Khronos Group for writing heterogeneous programs in plain C++. Host code and device code (the kernels) live in the same source file, and the device that runs a kernel is chosen at run time. The oneAPI toolkits also contain analysis tools such as Intel Advisor, which produced the roofline reports in `plots/rooflines/`.
+
+## Why oneAPI, and the goal of this thesis
+Heterogeneous computing means using the processor that suits a task best, for example a GPU for highly parallel kernels, instead of only the CPU. Traditionally, that requires a separate code base per device type, often in a vendor-specific language such as CUDA. oneAPI aims to remove that barrier:
+
+- **One code base for all devices**: the same SYCL kernel runs on a CPU or a GPU; switching only means selecting another device (`cpu_selector` / `gpu_selector`).
+- **Open standards instead of vendor lock-in**: SYCL is an open standard written in standard C++, and implementations exist for hardware of several vendors.
+- **Less code to maintain**: there is no second implementation per architecture to keep in sync, which lowers the cost of trying out new hardware.
+- **A choice of memory models**: data can be managed explicitly with buffers and accessors (`buffer/`) or implicitly with unified shared memory (`implicit/`), trading control for simplicity.
+
+Portable code is only useful if it is also fast enough, which is exactly the goal of this thesis. To find out whether heterogeneous computing with oneAPI is useful for executing a complex algorithm like IDG: whether a single SYCL code base achieves good performance on both CPUs and GPUs (performance portability), compared with the established OpenMP reference implementation. To that end, the same gridder was implemented with both SYCL memory models and benchmarked, together with the reference, on five different CPUs and two GPUs, measuring the cost of every phase (data creation, initialisation, data transfer and the kernel itself) and checking that every implementation produces the same result.
+
 # Project layout
 ```
 ├── common/                  # Code shared by buffer, implicit and compare
