@@ -19,8 +19,8 @@ import matplotlib
 matplotlib.use("Agg")
 matplotlib.rcParams.update({"font.size": 22})
 
-import matplotlib.pyplot as plt  # noqa: E402  (the backend must be selected first)
-import numpy as np  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
 
 ROOT_DIR = Path(__file__).resolve().parent
 IMPLEMENTATIONS = ["reference", "implicit", "buffer"]

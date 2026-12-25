@@ -71,7 +71,7 @@ The machines are named after their processor: `i5` (Core i5-6200U), `gold` (Xeon
 | `numpy`, `matplotlib` 3.4 or newer | `plot.py` | Install with `python -m pip install -r requirements.txt`. |
 
 ## Why an older oneAPI toolkit
-The code was written and measured between July 2021 and August 2022, with the oneAPI 2021.x and 2022.x releases of that time (the benchmark logs show OpenCL runtime 2021.13). It uses the SYCL interfaces of those releases, several of which newer releases have deprecated or removed:
+The code was written and measured between July 2021 and August 2022, with the oneAPI 2021.x and 2022.x releases of that time. It uses the SYCL interfaces of those releases, several of which newer releases have deprecated or removed:
 
 - **The `dpcpp` compiler command**, used by the Makefiles of `buffer/`, `implicit/` and `compare/`, was deprecated and later removed in favour of `icpx -fsycl`.
 - **`#include <CL/sycl.hpp>`** is the pre-SYCL 2020 header; newer releases expect `<sycl/sycl.hpp>`.
